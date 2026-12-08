@@ -1,14 +1,15 @@
 PKG_CODE="SSTlmad"
 VERSION="0.15.1b"
-URL="https://sourceforge.net/projects/mad/files/libmad/0.15.1b/libmad-0.15.1b.tar.gz/download"
-SHA256=""
+URL="https://downloads.sourceforge.net/mad/libmad-0.15.1b.tar.gz"
+SHA256="bbfac3ed6bfbc2823d3775ebb931087371e142bb0e9bb1bee51a76a6e0078690"
 
 build_libmad() {
     banner "Building: libmad ${VERSION}"
     local dest="${STAGING}/libmad"
     rm -rf "$dest" "${WORK}/libmad-${VERSION}"
 
-    download "${URL}" "${SOURCES}/libmad-${VERSION}.tar.gz"
+    download "${URL}" "${SOURCES}/libmad-${VERSION}.tar.gz" || return 1
+    verify_sha256 "${SOURCES}/libmad-${VERSION}.tar.gz" "${SHA256}" || return 1
     cd "$WORK" && tar xf "${SOURCES}/libmad-${VERSION}.tar.gz"
 
     # libmad 0.15.1b uses GCC flags removed in later versions.
