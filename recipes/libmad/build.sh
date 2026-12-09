@@ -10,7 +10,25 @@ build_libmad() {
 
     download "${URL}" "${SOURCES}/libmad-${VERSION}.tar.gz" || return 1
     verify_sha256 "${SOURCES}/libmad-${VERSION}.tar.gz" "${SHA256}" || return 1
-    cd "$WORK" && tar xf "${SOURCES}/libmad-${VERSION}.tar.gz"
+    tar -xf "${SOURCES}/libmad-${VERSION}.tar.gz" -C "$WORK" || return 1
+
+    # The release's config.sub predates ARM Linux build hosts.
+    local config_sub="${WORK}/libmad-${VERSION}/config.sub"
+    if ! sh "$config_sub" "$BUILD" >/dev/null 2>&1; then
+        local host_config_sub
+        for host_config_sub in /usr/share/automake-*/config.sub \
+                               /usr/share/misc/config.sub \
+                               /usr/share/autoconf/build-aux/config.sub; do
+            if [ -f "$host_config_sub" ] &&
+               sh "$host_config_sub" "$BUILD" >/dev/null 2>&1 &&
+               sh "$host_config_sub" "$TARGET" >/dev/null 2>&1; then
+                cp "$host_config_sub" "$config_sub" || return 1
+                break
+            fi
+        done
+        sh "$config_sub" "$BUILD" >/dev/null 2>&1 ||
+            die "No config.sub supports build host $BUILD"
+    fi
 
     # libmad 0.15.1b uses GCC flags removed in later versions.
     # Patch them out of configure AND Makefile.am/Makefile.in.
@@ -55,14 +73,16 @@ build_libmad() {
     local LIBMAD_CFLAGS="${COMMON_CFLAGS} ${COMMON_CPPFLAGS} -DFPM_SPARC -DHAVE_CONFIG_H -I. -I${WORK}/libmad-${VERSION} -Wall"
 
     log "  Building libmad..."
-    logged_make "${LOGS}/libmad-make.log" -j"${NPROC}" CFLAGS="${LIBMAD_CFLAGS}"
+    logged_make "${LOGS}/libmad-make.log" -j"${NPROC}" CFLAGS="${LIBMAD_CFLAGS}" || return 1
 
     log "  Installing libmad to staging..."
-    logged_make "${LOGS}/libmad-install.log" install DESTDIR="${dest}" CFLAGS="${LIBMAD_CFLAGS}"
+    logged_make "${LOGS}/libmad-install.log" install DESTDIR="${dest}" CFLAGS="${LIBMAD_CFLAGS}" || return 1
 
-    # Stage headers and libs for downstream (ScummVM)
-    cp -rP "${dest}${PREFIX}/lib"/libmad.* "${SYSROOT}${PREFIX}/lib/" 2>/dev/null || true
-    cp "${dest}${PREFIX}/include"/mad.h "${SYSROOT}${PREFIX}/include/" 2>/dev/null || true
+    # Stage headers and shared libraries for downstream builds.
+    local sysroot_prefix="${SYSROOT}${PREFIX}"
+    mkdir -p "${sysroot_prefix}/lib" "${sysroot_prefix}/include" || return 1
+    cp -pP "${dest}${PREFIX}/lib"/libmad.so* "${sysroot_prefix}/lib/" || return 1
+    cp -p "${dest}${PREFIX}/include/mad.h" "${sysroot_prefix}/include/" || return 1
 
     pkg_staging "${PKG_CODE}" "${VERSION}" "${dest}" "${PACKAGES_DIR}/libmad"
 }
